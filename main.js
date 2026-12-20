@@ -75,9 +75,12 @@ const mapGroup = new THREE.Group();
 scene.add(mapGroup);
 let blocks = []; // datos persistentes
 
-const floor = new THREE.Mesh(new THREE.CircleGeometry(30, 32), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.25 }));
-floor.rotation.x = -Math.PI / 2;
-scene.add(floor);
+// Cuadrícula del piso (líneas cada 1 m, a la altura del suelo)
+const grid = new THREE.GridHelper(30, 30, 0x66ffcc, 0x66ffcc);
+grid.material.transparent = true;
+grid.material.opacity = 0.4;
+grid.material.depthWrite = false;
+scene.add(grid);
 
 function buildBlock(b) {
   const def = BLOCKS[b.type];
@@ -791,6 +794,8 @@ function loop(now) {
     }
   }
 
+  // La cuadrícula se ajusta a metros enteros para que las líneas no se muevan entre sí
+  grid.position.set(Math.round(player.pos.x), 0, Math.round(player.pos.z));
   camera.position.set(player.pos.x, 1.6, player.pos.z);
 
   if (msgTimer > 0) {
@@ -819,6 +824,12 @@ window.addEventListener('devicemotion', (e) => {
     lastStep = now;
     player.pos.addScaledVector(forwardFlat(), 0.6);
   }
+});
+
+$('btnGrid').addEventListener('click', () => {
+  grid.visible = !grid.visible;
+  $('btnGrid').classList.toggle('on', grid.visible);
+  $('btnGrid').textContent = 'Piso: ' + (grid.visible ? 'ON' : 'OFF');
 });
 
 $('btnMore').addEventListener('click', () => {
