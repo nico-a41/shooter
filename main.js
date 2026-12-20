@@ -821,6 +821,11 @@ window.addEventListener('devicemotion', (e) => {
   }
 });
 
+$('btnMore').addEventListener('click', () => {
+  $('extraBar').classList.toggle('hidden');
+  $('btnMore').textContent = $('extraBar').classList.contains('hidden') ? 'Más ▾' : 'Menos ▴';
+});
+
 $('btnInf').addEventListener('click', () => {
   infiniteAmmo = !infiniteAmmo;
   $('btnInf').classList.toggle('on', infiniteAmmo);
