@@ -82,6 +82,10 @@ grid.material.opacity = 0.4;
 grid.material.depthWrite = false;
 scene.add(grid);
 
+// Altura del piso: desplaza todo el mundo en vertical para alinearlo con el suelo real
+let floorOffset = parseFloat(localStorage.getItem('casa-zombis-piso') || '0');
+scene.position.y = floorOffset;
+
 function buildBlock(b) {
   const def = BLOCKS[b.type];
   const m = new THREE.Mesh(def.geo, def.mat);
@@ -824,6 +828,15 @@ window.addEventListener('devicemotion', (e) => {
     lastStep = now;
     player.pos.addScaledVector(forwardFlat(), 0.6);
   }
+});
+
+$('floorSlider').value = floorOffset;
+$('floorInfo').textContent = floorOffset.toFixed(2) + ' m';
+$('floorSlider').addEventListener('input', () => {
+  floorOffset = parseFloat($('floorSlider').value);
+  scene.position.y = floorOffset;
+  $('floorInfo').textContent = floorOffset.toFixed(2) + ' m';
+  localStorage.setItem('casa-zombis-piso', String(floorOffset));
 });
 
 // Botón de prueba: reproduce un disparo y muestra el estado del audio

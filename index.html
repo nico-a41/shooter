@@ -26,8 +26,8 @@
   #extraBar { top: 120px; }
   #bar button, #mapBar button, #ghostBar button, #extraBar button, #start button { background: rgba(0,0,0,.6); color: #fff; border: 1px solid #fff8; border-radius: 10px; padding: 10px 12px; font-size: 15px; font-weight: 700; }
   #bar button.on, #mapBar button.on, #extraBar button.on { background: #e0a100; color: #000; }
-  #ghostBar label { color: #fff; font-weight: 700; background: rgba(0,0,0,.6); padding: 8px 10px; border-radius: 10px; font-size: 14px; }
-  #ghostBar input { width: 130px; vertical-align: middle; }
+  #ghostBar label, #extraBar label { color: #fff; font-weight: 700; background: rgba(0,0,0,.6); padding: 8px 10px; border-radius: 10px; font-size: 14px; }
+  #ghostBar input, #extraBar input { width: 130px; vertical-align: middle; }
   #fireBtn { position: absolute; right: 14px; bottom: 120px; width: 104px; height: 104px; border-radius: 50%; background: rgba(200,30,30,.85); color: #fff; font-weight: 900; font-size: 15px; border: 3px solid #fff; box-shadow: 0 2px 8px #000; }
   #fireBtn:active { background: #ff3b3b; transform: scale(.96); }
   #radar { position: absolute; left: 10px; bottom: 150px; width: 100px; height: 100px; border-radius: 50%; background: rgba(0,0,0,.45); border: 2px solid #fff6; pointer-events: none; }
@@ -88,6 +88,7 @@
     <button id="btnGyro">Activar giro</button>
     <button id="btnGrid" class="on">Piso: ON</button>
     <button id="btnSound">Probar sonido</button>
+    <label>Piso <input type="range" id="floorSlider" min="-1.5" max="1.5" step="0.05"> <span id="floorInfo">0.00 m</span></label>
   </div>
   <div id="bar">
     <button id="btnMode">Cambiar a Mapa</button>
@@ -110,6 +111,6 @@
 <script type="importmap">
 { "imports": { "three": "https://unpkg.com/three@0.160.0/build/three.module.js" } }
 </script>
-<script type="module" src="main.js?v=13"></script>
+<script type="module" src="main.js?v=14"></script>
 </body>
 </html>
