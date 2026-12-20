@@ -44,6 +44,9 @@ let yaw = 0, pitch = 0;     // respaldo con teclado (sin giroscopio)
 let firing = false;
 let lastShot = 0;
 let weapon = 'pistola';
+let infiniteAmmo = true;    // para probar: munición infinita
+let stepWalk = true;        // caminar con pasos (acelerómetro)
+let lastTagT = 0;
 const ammo = { pistola: 12, escopeta: 0, rifle: 0 };
 
 const WEAPONS = {
@@ -256,7 +259,9 @@ function setMode(m) {
 function updateTag() {
   const isMap = mode === 'map';
   const base = isMap ? 'MODO MAPA: arrastra la figura' : 'MODO JUGAR';
-  const gyro = orient.ok ? '' : ' · SIN GIROSCOPIO';
+  const gyro = orient.ok
+    ? ` · giro α${Math.round(orient.alpha)} β${Math.round(orient.beta)} γ${Math.round(orient.gamma)}`
+    : ' · SIN GIROSCOPIO';
   ui.tag.textContent = base + gyro;
   ui.tag.classList.toggle('map', isMap);
 }
@@ -563,12 +568,12 @@ function fire() {
   const w = WEAPONS[weapon];
   const now = performance.now() / 1000;
   if (now - lastShot < w.rate) return;
-  if (ammo[weapon] <= 0) {
+  if (!infiniteAmmo && ammo[weapon] <= 0) {
     flash('Sin munición', 0.6);
     return;
   }
   lastShot = now;
-  ammo[weapon]--;
+  if (!infiniteAmmo) ammo[weapon]--;
 
   for (let i = 0; i < w.pellets; i++) {
     shootDir.set(0, 0, -1).applyQuaternion(camera.quaternion);
@@ -619,7 +624,7 @@ function updateHUD() {
   ui.wave.textContent = 'Oleada ' + wave;
   ui.kills.textContent = 'Bajas ' + kills;
   ui.weapon.textContent = WEAPONS[weapon].name;
-  ui.ammo.textContent = 'Munición ' + ammo[weapon];
+  ui.ammo.textContent = 'Munición ' + (infiniteAmmo ? '∞' : ammo[weapon]);
 }
 
 // ---------- Bucle principal ----------
@@ -671,10 +676,39 @@ function loop(now) {
     msgTimer -= dt;
     if (msgTimer <= 0) ui.msg.textContent = '';
   }
+  if (now - lastTagT > 500) { lastTagT = now; updateTag(); }
   ui.cross.classList.toggle('target', started && mode === 'play' && aimedAtZombie());
   updateHUD();
   renderer.render(scene, camera);
 }
+
+// ---------- Caminar con pasos (acelerómetro) ----------
+// Cada pico de aceleración (un paso) avanza 0,6 m hacia donde miras.
+let accAvg = 0;
+let lastStep = 0;
+window.addEventListener('devicemotion', (e) => {
+  if (!started || mode !== 'play' || !stepWalk || gameOver) return;
+  const a = e.acceleration;
+  if (!a || a.x == null) return;
+  const m = Math.hypot(a.x, a.y, a.z);
+  accAvg = accAvg * 0.95 + m * 0.05;
+  const now = performance.now() / 1000;
+  if (m - accAvg > 1.5 && now - lastStep > 0.4) {
+    lastStep = now;
+    player.pos.addScaledVector(forwardFlat(), 0.6);
+  }
+});
+
+$('btnInf').addEventListener('click', () => {
+  infiniteAmmo = !infiniteAmmo;
+  $('btnInf').classList.toggle('on', infiniteAmmo);
+  $('btnInf').textContent = 'Munición ' + (infiniteAmmo ? '∞' : 'normal');
+});
+$('btnSteps').addEventListener('click', () => {
+  stepWalk = !stepWalk;
+  $('btnSteps').classList.toggle('on', stepWalk);
+  $('btnSteps').textContent = 'Pasos: ' + (stepWalk ? 'ON' : 'OFF');
+});
 
 // ---------- Cámara ----------
 let camStream = null;
@@ -716,6 +750,11 @@ async function init() {
   } catch {
     ui.startErr.textContent += ' Giroscopio no disponible.';
   }
+  try {
+    if (typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function') {
+      await DeviceMotionEvent.requestPermission();
+    }
+  } catch { /* sin pasos: queda el pulgar */ }
   loadMap();
   started = true;
   ui.start.classList.add('hidden');
