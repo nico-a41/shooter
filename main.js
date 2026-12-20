@@ -500,36 +500,102 @@ function drawRadar() {
 }
 
 // ---------- Zombis ----------
-const zombies = [];
-const ZOMBIE_HP = 50;
+const zombies = [];   // vivos
+const corpses = [];   // derritiéndose
+const effects = [];   // partes sueltas y partículas
+const bullets = [];   // proyectiles visibles
 const SHIRT = 0x5c7a4a;
+
+// Tipos: el caminante mide ~2,2 m; el volador flota a ~2 m; la araña tiene 1 m de cuerpo
+const ZTYPES = {
+  walker: { hp: 100, speed: 0.5, reach: 1.0, dps: 6, fly: 0, scale: 1.2 },
+  flyer: { hp: 70, speed: 1.0, reach: 1.0, dps: 8, fly: 2.0, scale: 1.2 },
+  spider: { hp: 50, speed: 2.6, reach: 0.8, dps: 10, fly: 0, scale: 1.0 },
+};
 
 function box(w, h, d, m) {
   return new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
 }
 
-function makeZombie(pos) {
-  const g = new THREE.Group();
-  const shirt = mat(SHIRT);
-  const skin = mat(0x9fbf7a);
-  const pants = mat(0x2f3e54);
-  const eye = new THREE.MeshBasicMaterial({ color: 0xff2a2a });
-  const dark = mat(0x1a1a1a);
+function rm(arr, x) {
+  const i = arr.indexOf(x);
+  if (i >= 0) arr.splice(i, 1);
+}
 
-  const torso = box(0.5, 0.7, 0.28, shirt); torso.position.y = 1.0;
-  const head = box(0.4, 0.4, 0.4, skin); head.position.y = 1.55;
-  const eyeL = box(0.08, 0.06, 0.02, eye); eyeL.position.set(-0.09, 1.6, 0.21);
-  const eyeR = box(0.08, 0.06, 0.02, eye); eyeR.position.set(0.09, 1.6, 0.21);
-  const mouth = box(0.22, 0.05, 0.02, dark); mouth.position.set(0, 1.45, 0.21);
-  const armL = box(0.14, 0.14, 0.6, skin); armL.position.set(-0.34, 1.12, 0.3);
-  const armR = box(0.14, 0.14, 0.6, skin); armR.position.set(0.34, 1.12, 0.3);
-  const legL = box(0.18, 0.7, 0.2, pants); legL.position.set(-0.12, 0.35, 0);
-  const legR = box(0.18, 0.7, 0.2, pants); legR.position.set(0.12, 0.35, 0);
+function buildHuman(g, u, flyer) {
+  const shirt = mat(SHIRT), skin = mat(0x9fbf7a), pants = mat(0x2f3e54);
+  const eye = new THREE.MeshBasicMaterial({ color: 0xff2a2a }), dark = mat(0x1a1a1a);
+  const torso = box(0.5, 0.7, 0.28, shirt); torso.position.y = 1.0; torso.userData.part = 'torso';
+  const head = box(0.4, 0.4, 0.4, skin); head.position.y = 1.55; head.userData.part = 'head';
+  const eyeL = box(0.08, 0.06, 0.02, eye); eyeL.position.set(-0.09, 1.6, 0.21); eyeL.userData.part = 'head';
+  const eyeR = box(0.08, 0.06, 0.02, eye); eyeR.position.set(0.09, 1.6, 0.21); eyeR.userData.part = 'head';
+  const mouth = box(0.22, 0.05, 0.02, dark); mouth.position.set(0, 1.45, 0.21); mouth.userData.part = 'head';
+  const armL = box(0.14, 0.14, 0.6, skin); armL.position.set(-0.34, 1.12, 0.3); armL.userData.part = 'limb';
+  const armR = box(0.14, 0.14, 0.6, skin); armR.position.set(0.34, 1.12, 0.3); armR.userData.part = 'limb';
+  const legL = box(0.18, 0.7, 0.2, pants); legL.position.set(-0.12, 0.35, 0); legL.userData.part = 'limb';
+  const legR = box(0.18, 0.7, 0.2, pants); legR.position.set(0.12, 0.35, 0); legR.userData.part = 'limb';
   g.add(torso, head, eyeL, eyeR, mouth, armL, armR, legL, legR);
+  u.shirt = shirt;
+  u.baseCol = SHIRT;
+  u.headParts = [head, eyeL, eyeR, mouth];
+  u.limbs = [armL, armR, legL, legR];
+  u.legs = [legL, legR];
+  u.wings = [];
+  if (flyer) {
+    const wm = mat(0x553366);
+    const wl = box(0.9, 0.04, 0.45, wm); wl.position.set(-0.5, 1.3, -0.2);
+    const wr = box(0.9, 0.04, 0.45, wm); wr.position.set(0.5, 1.3, -0.2);
+    g.add(wl, wr);
+    u.wings = [wl, wr];
+  }
+}
+
+function buildSpider(g, u) {
+  const black = mat(0x2a1a1a);
+  const redM = new THREE.MeshBasicMaterial({ color: 0xff2a2a });
+  const body = new THREE.Mesh(new THREE.SphereGeometry(0.5, 14, 10), black);
+  body.position.y = 0.5;
+  body.userData.part = 'body';
+  for (const sx of [-0.15, 0.15]) {
+    const e = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 6), redM);
+    e.position.set(sx, 0.2, 0.44);
+    e.userData.part = 'body';
+    body.add(e);
+  }
+  g.add(body);
+  const legs = [];
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2;
+    const leg = box(0.07, 0.07, 0.8, black);
+    leg.position.set(Math.cos(a) * 0.55, 0.35, Math.sin(a) * 0.55);
+    leg.rotation.y = Math.PI / 2 - a;
+    leg.userData.part = 'limb';
+    g.add(leg);
+    legs.push(leg);
+  }
+  u.shirt = black;
+  u.baseCol = 0x2a1a1a;
+  u.headParts = [];
+  u.limbs = legs;
+  u.legs = legs.slice();
+  u.wings = [];
+}
+
+function makeZombie(pos, kind = 'walker') {
+  const def = ZTYPES[kind];
+  const g = new THREE.Group();
+  const u = {
+    zombie: true, kind, hp: def.hp, maxHp: def.hp,
+    speed: def.speed * (0.85 + Math.random() * 0.3),
+    reach: def.reach, dps: def.dps, fly: def.fly, base: def.scale,
+    lost: 0, hit: 0, nextGroan: 0, phase: Math.random() * 6.28,
+  };
+  if (kind === 'spider') buildSpider(g, u);
+  else buildHuman(g, u, kind === 'flyer');
 
   // barra de vida que mira a la cámara
   const bar = new THREE.Group();
-  bar.position.y = 2.05;
+  bar.position.y = kind === 'spider' ? 1.3 : 2.05;
   const bg = new THREE.Mesh(new THREE.PlaneGeometry(0.6, 0.08), new THREE.MeshBasicMaterial({ color: 0x330000, side: THREE.DoubleSide }));
   const fg = new THREE.Mesh(new THREE.PlaneGeometry(0.6, 0.08), new THREE.MeshBasicMaterial({ color: 0x33ff55, side: THREE.DoubleSide }));
   fg.position.z = 0.002;
@@ -537,26 +603,26 @@ function makeZombie(pos) {
   fg.raycast = () => {};
   bar.add(bg, fg);
   g.add(bar);
+  u.bar = bar;
+  u.fg = fg;
 
-  g.position.set(pos.x, 0, pos.z);
-  g.userData = {
-    zombie: true, hp: ZOMBIE_HP, maxHp: ZOMBIE_HP,
-    speed: 0.4 + Math.random() * 0.2,   // lento: 0,4 a 0,6 m/s
-    hit: 0, shirt, bar, fg, legs: [legL, legR], phase: Math.random() * 6.28, nextGroan: 0,
-  };
+  g.scale.setScalar(def.scale);
+  g.position.set(pos.x, def.fly, pos.z);
+  g.userData = u;
   zombies.push(g);
   scene.add(g);
   return g;
 }
 
-function removeZombie(z) {
-  scene.remove(z);
-  const i = zombies.indexOf(z);
-  if (i >= 0) zombies.splice(i, 1);
-}
-
 function spawnPoints() {
   return blocks.filter((b) => BLOCKS[b.type].spawn);
+}
+
+function pickKind() {
+  const r = Math.random();
+  if (wave >= 3 && r < 0.25) return 'spider';
+  if (wave >= 2 && r < 0.5) return 'flyer';
+  return 'walker';
 }
 
 // Los zombis solo aparecen lejos del jugador (más de 6 m), para no atacarte al instante
@@ -570,7 +636,88 @@ function spawnZombie() {
     const a = Math.random() * Math.PI * 2;
     p = new THREE.Vector3(player.pos.x + Math.cos(a) * 10, 0, player.pos.z + Math.sin(a) * 10);
   }
-  makeZombie(p);
+  makeZombie(p, pickKind());
+}
+
+// Desmembrado: quita un miembro y lo deja caer
+function detachLimb(u) {
+  if (!u.limbs.length) return;
+  const part = u.limbs.splice(Math.floor(Math.random() * u.limbs.length), 1)[0];
+  rm(u.legs, part);
+  rm(u.wings, part);
+  scene.attach(part);
+  effects.push({
+    obj: part, vel: new THREE.Vector3((Math.random() - 0.5) * 2, 2, (Math.random() - 0.5) * 2), life: 4, spin: true,
+  });
+}
+
+// Cada 25 % de vida perdido, un miembro menos (la araña pierde dos patas por etapa)
+function checkDismember(u) {
+  const f = u.hp / u.maxHp;
+  const steps = (f <= 0.75 ? 1 : 0) + (f <= 0.5 ? 1 : 0) + (f <= 0.25 ? 1 : 0);
+  const target = u.kind === 'spider' ? steps * 2 : steps;
+  while (u.lost < target && u.limbs.length) {
+    detachLimb(u);
+    u.lost++;
+  }
+}
+
+// Headshot: la cabeza explota en trozos
+function explodeHead(u) {
+  if (!u.headParts.length) return;
+  const c = new THREE.Vector3();
+  u.headParts[0].getWorldPosition(c);
+  scene.worldToLocal(c);
+  u.headParts.forEach((p) => { if (p.parent) p.parent.remove(p); });
+  u.headParts = [];
+  for (let i = 0; i < 18; i++) {
+    const colors = [0x9fbf7a, 0xaa1111, 0x6b4a2a];
+    const m = box(0.08, 0.08, 0.08, mat(colors[i % 3]));
+    m.position.copy(c);
+    scene.add(m);
+    effects.push({
+      obj: m,
+      vel: new THREE.Vector3((Math.random() - 0.5) * 4, 1 + Math.random() * 3, (Math.random() - 0.5) * 4),
+      life: 2.5, spin: true,
+    });
+  }
+}
+
+// Muerte: el zombi se queda como charco que se derrite
+function killZombie(z, headshot) {
+  const u = z.userData;
+  rm(zombies, z);
+  kills++;
+  sfx.kill();
+  if (headshot) explodeHead(u);
+  u.bar.visible = false;
+  const puddle = new THREE.Mesh(
+    new THREE.CircleGeometry(0.5, 16),
+    new THREE.MeshBasicMaterial({ color: 0x3a5a20, transparent: true, opacity: 0.85, depthWrite: false }),
+  );
+  puddle.rotation.x = -Math.PI / 2;
+  puddle.position.set(z.position.x, 0.01, z.position.z);
+  scene.add(puddle);
+  corpses.push({ g: z, puddle, t: 0, base: u.base, shirt: u.shirt });
+}
+
+function updateCorpses(dt) {
+  for (let i = corpses.length - 1; i >= 0; i--) {
+    const c = corpses[i];
+    c.t += dt;
+    const k = Math.min(1, c.t / 3);
+    const s = c.base;
+    // se aplasta y se ensancha como si se derritiera
+    c.g.scale.set(s * (1 + 0.5 * k), s * (1 - 0.92 * k), s * (1 + 0.5 * k));
+    if (c.g.position.y > 0) c.g.position.y = Math.max(0, c.g.position.y - 6 * dt);
+    c.shirt.color.lerp(new THREE.Color(0x203010), dt * 2);
+    c.puddle.scale.setScalar(1 + k * 1.2);
+    if (c.t > 6) {
+      scene.remove(c.g);
+      scene.remove(c.puddle);
+      corpses.splice(i, 1);
+    }
+  }
 }
 
 function updateZombies(dt, t) {
@@ -581,32 +728,101 @@ function updateZombies(dt, t) {
     const dz = player.pos.z - z.position.z;
     const d = Math.hypot(dx, dz);
     z.rotation.y = Math.atan2(dx, dz);
-    const walking = d > 0.9;
+
     // Gruñido cuando se acerca (con pausa para no saturar)
     if (d < 8 && elapsed > u.nextGroan && elapsed > lastGroan + 0.5) {
       sfx.groan();
       lastGroan = elapsed;
       u.nextGroan = elapsed + 3 + Math.random() * 3;
     }
+
+    const walking = d > u.reach;
     if (walking) {
-      const step = Math.min(u.speed * dt, d - 0.9);
-      z.position.x += (dx / d) * step;
-      z.position.z += (dz / d) * step;
+      let vx = dx / d, vz = dz / d;
+      if (u.kind === 'spider') {
+        // la araña avanza en zigzag
+        const side = Math.sin(t * 5 + u.phase) * 0.5;
+        const px = -vz, pz = vx; // perpendicular a la dirección
+        vx += px * side;
+        vz += pz * side;
+        const n = Math.hypot(vx, vz) || 1;
+        vx /= n;
+        vz /= n;
+      }
+      const step = Math.min(u.speed * dt, d - u.reach);
+      z.position.x += vx * step;
+      z.position.z += vz * step;
     } else {
-      player.hp -= 6 * dt; // ataque lento
+      player.hp -= u.dps * dt;
     }
-    const swing = walking ? Math.sin(t * 4 + u.phase) * 0.5 : 0;
-    u.legs[0].rotation.x = swing;
-    u.legs[1].rotation.x = -swing;
+
+    if (u.fly) z.position.y = u.fly + Math.sin(t * 3 + u.phase) * 0.12;
+
+    // animaciones
+    if (u.kind === 'spider') {
+      u.legs.forEach((l, i) => { l.rotation.z = Math.sin(t * 14 + i * 0.8) * 0.25; });
+    } else {
+      const swing = walking ? Math.sin(t * 4 + u.phase) * 0.5 : 0;
+      u.legs.forEach((l, i) => { l.rotation.x = i === 0 ? swing : -swing; });
+      u.wings.forEach((w, i) => { w.rotation.z = (i ? 1 : -1) * Math.sin(t * 20) * 0.6; });
+    }
 
     if (u.hit > 0) { u.hit -= dt; u.shirt.color.setHex(0xff5555); }
-    else u.shirt.color.setHex(SHIRT);
+    else u.shirt.color.setHex(u.baseCol);
 
     const ratio = Math.max(0, u.hp / u.maxHp);
     u.fg.scale.x = Math.max(0.001, ratio);
     u.fg.position.x = -0.3 * (1 - ratio);
     // barra de vida orientada a la cámara (compensando la rotación del zombi)
     u.bar.quaternion.copy(z.quaternion.clone().invert()).multiply(camQ);
+  }
+}
+
+// ---------- Proyectiles y efectos ----------
+const bulletGeo = new THREE.SphereGeometry(0.04, 8, 6);
+const bulletMat = new THREE.MeshBasicMaterial({ color: 0xffee66 });
+
+// from y to en coordenadas del mundo; el proyectil viaja visiblemente hasta el impacto
+function spawnBullet(from, to) {
+  const a = scene.worldToLocal(from.clone());
+  const b = scene.worldToLocal(to.clone());
+  const m = new THREE.Mesh(bulletGeo, bulletMat);
+  m.position.copy(a);
+  scene.add(m);
+  const dur = Math.max(0.03, a.distanceTo(b) / 90);
+  bullets.push({ m, a, b, t: 0, dur });
+}
+
+function updateBullets(dt) {
+  for (let i = bullets.length - 1; i >= 0; i--) {
+    const bl = bullets[i];
+    bl.t += dt;
+    const k = Math.min(1, bl.t / bl.dur);
+    bl.m.position.lerpVectors(bl.a, bl.b, k);
+    if (k >= 1) {
+      scene.remove(bl.m);
+      bullets.splice(i, 1);
+    }
+  }
+}
+
+function updateEffects(dt) {
+  for (let i = effects.length - 1; i >= 0; i--) {
+    const e = effects[i];
+    e.life -= dt;
+    e.vel.y -= 9.8 * dt;
+    e.obj.position.addScaledVector(e.vel, dt);
+    if (e.obj.position.y < 0.04) {
+      e.obj.position.y = 0.04;
+      e.vel.x *= 0.8;
+      e.vel.z *= 0.8;
+      e.vel.y = 0;
+    }
+    if (e.spin) { e.obj.rotation.x += dt * 6; e.obj.rotation.z += dt * 5; }
+    if (e.life <= 0) {
+      scene.remove(e.obj);
+      effects.splice(i, 1);
+    }
   }
 }
 
@@ -700,6 +916,10 @@ function fire() {
   ensureAudio();
   sfx.shot();
 
+  // El proyectil sale de un punto junto a la cámara, abajo a la derecha
+  const camRight = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion);
+  const camUp = new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion);
+
   for (let i = 0; i < w.pellets; i++) {
     shootDir.set(0, 0, -1).applyQuaternion(camera.quaternion);
     shootDir.x += (Math.random() - 0.5) * w.spread * 2;
@@ -708,17 +928,24 @@ function fire() {
     raycaster.set(camera.position, shootDir);
     raycaster.far = 40;
     const hit = raycaster.intersectObjects([...zombies, ...mapGroup.children], true)[0];
+    const muzzle = camera.position.clone()
+      .addScaledVector(shootDir, 0.5)
+      .addScaledVector(camRight, 0.12)
+      .addScaledVector(camUp, -0.15);
+    const end = hit ? hit.point.clone() : camera.position.clone().addScaledVector(shootDir, 40);
+    spawnBullet(muzzle, end);
     if (!hit) continue;
     const z = rootZombie(hit.object);
     if (!z) continue; // pared o mueble: no hace daño
-    z.userData.hp -= w.dmg;
-    z.userData.hit = 0.1;
-    if (z.userData.hp <= 0) {
-      removeZombie(z);
-      kills++;
-      sfx.kill();
+    const u = z.userData;
+    const headshot = hit.object.userData.part === 'head' && u.kind !== 'spider';
+    u.hp -= w.dmg;
+    u.hit = 0.1;
+    if (u.hp <= 0) {
+      killZombie(z, headshot);
     } else {
       sfx.hit();
+      checkDismember(u);
     }
   }
 }
@@ -734,6 +961,12 @@ function aimedAtZombie() {
 function restartGame() {
   zombies.forEach((z) => scene.remove(z));
   zombies.length = 0;
+  corpses.forEach((c) => { scene.remove(c.g); scene.remove(c.puddle); });
+  corpses.length = 0;
+  effects.forEach((e) => scene.remove(e.obj));
+  effects.length = 0;
+  bullets.forEach((b) => scene.remove(b.m));
+  bullets.length = 0;
   pickups.forEach((p) => scene.remove(p));
   pickups.length = 0;
   player.pos.set(0, 0, 0);
@@ -797,6 +1030,10 @@ function loop(now) {
       flash('Has caído. Pulsa "Reiniciar partida"', 99);
     }
   }
+
+  updateCorpses(dt);
+  updateEffects(dt);
+  updateBullets(dt);
 
   // La cuadrícula se ajusta a metros enteros para que las líneas no se muevan entre sí
   grid.position.set(Math.round(player.pos.x), 0, Math.round(player.pos.z));
@@ -862,6 +1099,7 @@ $('btnInf').addEventListener('click', () => {
   $('btnInf').classList.toggle('on', infiniteAmmo);
   $('btnInf').textContent = 'Munición ' + (infiniteAmmo ? '∞' : 'normal');
 });
+
 // Pedir permisos con un toque directo, para ver el resultado exacto en pantalla
 $('btnGyro').addEventListener('click', async () => {
   const out = [];
@@ -931,9 +1169,9 @@ function init() {
 async function startAll(permOri, permMot) {
   const camErr = await startCamera();
   if (camErr) ui.startErr.textContent = camErr + ' El juego sigue en fondo negro.';
-  const [ro, rm] = await Promise.all([permOri, permMot]);
+  const [ro, rm2] = await Promise.all([permOri, permMot]);
   if (ro !== 'granted') ui.startErr.textContent += ' Sin permiso de giroscopio: la figura no se moverá al girar. Cierra la pestaña, vuelve a abrirla y acepta.';
-  if (rm !== 'granted') ui.startErr.textContent += ' Sin permiso de movimiento: caminar con pasos no funcionará.';
+  if (rm2 !== 'granted') ui.startErr.textContent += ' Sin permiso de movimiento: caminar con pasos no funcionará.';
   loadMap();
   started = true;
   ui.start.classList.add('hidden');
