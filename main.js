@@ -222,9 +222,11 @@ function eraseAt(x, y) {
   flash('Bloque borrado', 0.8);
 }
 
+// Distancia a la que aparece un bloque nuevo: 5 m deja una pared de 2,6 m ocupando ~40% de la pantalla
+const PLACE_DISTANCE = 5;
 function placeBlock() {
   const fwd = forwardFlat();
-  const p = player.pos.clone().addScaledVector(fwd, 2.5);
+  const p = player.pos.clone().addScaledVector(fwd, PLACE_DISTANCE);
   const b = { type: blockType, x: +p.x.toFixed(2), y: BLOCKS[blockType].y, z: +p.z.toFixed(2), ry: +Math.atan2(fwd.x, fwd.z).toFixed(3) };
   blocks.push(b);
   buildBlock(b);
