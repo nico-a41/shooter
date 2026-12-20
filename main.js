@@ -738,23 +738,27 @@ setInterval(ensureCamera, 3000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) ensureCamera(); });
 
 // ---------- Inicio ----------
-async function init() {
+// iOS solo acepta pedir el permiso de movimiento dentro del toque del botón,
+// así que se pide antes de cualquier "await".
+function init() {
   ui.startErr.textContent = '';
+  let permOri = Promise.resolve('granted');
+  let permMot = Promise.resolve('granted');
+  if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
+    permOri = DeviceOrientationEvent.requestPermission().catch(() => 'denied');
+  }
+  if (typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function') {
+    permMot = DeviceMotionEvent.requestPermission().catch(() => 'denied');
+  }
+  return startAll(permOri, permMot);
+}
+
+async function startAll(permOri, permMot) {
   const camErr = await startCamera();
   if (camErr) ui.startErr.textContent = camErr + ' El juego sigue en fondo negro.';
-  try {
-    if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
-      const r = await DeviceOrientationEvent.requestPermission();
-      if (r !== 'granted') ui.startErr.textContent += ' Sin permiso de giroscopio: la figura no se moverá al girar el teléfono.';
-    }
-  } catch {
-    ui.startErr.textContent += ' Giroscopio no disponible.';
-  }
-  try {
-    if (typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function') {
-      await DeviceMotionEvent.requestPermission();
-    }
-  } catch { /* sin pasos: queda el pulgar */ }
+  const [ro, rm] = await Promise.all([permOri, permMot]);
+  if (ro !== 'granted') ui.startErr.textContent += ' Sin permiso de giroscopio: la figura no se moverá al girar. Cierra la pestaña, vuelve a abrirla y acepta.';
+  if (rm !== 'granted') ui.startErr.textContent += ' Sin permiso de movimiento: caminar con pasos no funcionará.';
   loadMap();
   started = true;
   ui.start.classList.add('hidden');
