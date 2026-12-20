@@ -437,13 +437,12 @@ function spawnPoints() {
   return blocks.filter((b) => BLOCKS[b.type].spawn);
 }
 
+// Los zombis solo aparecen lejos del jugador (más de 6 m), para no atacarte al instante
 function spawnZombie() {
-  const sp = spawnPoints();
+  const far = spawnPoints().filter((b) => Math.hypot(b.x - player.pos.x, b.z - player.pos.z) > 6);
   let p;
-  if (sp.length) {
-    const far = sp.filter((b) => Math.hypot(b.x - player.pos.x, b.z - player.pos.z) > 4);
-    const list = far.length ? far : sp;
-    const pick = list[Math.floor(Math.random() * list.length)];
+  if (far.length) {
+    const pick = far[Math.floor(Math.random() * far.length)];
     p = new THREE.Vector3(pick.x, 0, pick.z);
   } else {
     const a = Math.random() * Math.PI * 2;
@@ -500,8 +499,8 @@ function updateWaves(dt) {
 function startWave() {
   wave++;
   toSpawn = 3 + wave * 2;
-  spawnTimer = 1.5;
-  flash('Oleada ' + wave);
+  spawnTimer = 5; // tiempo para prepararte antes de la oleada
+  flash('Oleada ' + wave + ' en 5 segundos', 3);
 }
 
 // ---------- Armas y recogibles ----------
