@@ -14,9 +14,13 @@
   .hud { position: absolute; top: 10px; left: 10px; right: 10px; display: flex; justify-content: space-between; color: #fff; font-weight: 700; text-shadow: 0 1px 3px #000; font-size: 15px; }
   #msg { position: absolute; top: 45%; left: 0; right: 0; text-align: center; color: #fff; font-size: 22px; font-weight: 800; text-shadow: 0 2px 6px #000; }
   #cross { position: absolute; top: 50%; left: 50%; width: 14px; height: 14px; margin: -7px 0 0 -7px; border: 2px solid #fff; border-radius: 50%; box-shadow: 0 0 4px #000; }
-  #bar { position: absolute; bottom: 14px; left: 8px; right: 8px; display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; }
-  #bar button, #start button { background: rgba(0,0,0,.6); color: #fff; border: 1px solid #fff8; border-radius: 10px; padding: 10px 12px; font-size: 15px; font-weight: 700; }
-  #bar button.on { background: #e0a100; color: #000; }
+  #bar, #mapBar { position: absolute; left: 8px; right: 8px; display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; }
+  #bar { bottom: 14px; }
+  #mapBar { bottom: 64px; }
+  #bar button, #mapBar button, #start button { background: rgba(0,0,0,.6); color: #fff; border: 1px solid #fff8; border-radius: 10px; padding: 10px 12px; font-size: 15px; font-weight: 700; }
+  #bar button.on, #mapBar button.on { background: #e0a100; color: #000; }
+  .tag { position: absolute; top: 72px; left: 50%; transform: translateX(-50%); background: #7fd3ff; color: #000; font-weight: 800; padding: 4px 12px; border-radius: 8px; font-size: 14px; white-space: nowrap; }
+  .tag.map { background: #ffd34d; }
   #start { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; background: rgba(0,0,0,.75); color: #fff; text-align: center; padding: 20px; pointer-events: auto; }
   #start h1 { margin: 0; font-size: 28px; }
   #start p { margin: 0; max-width: 340px; line-height: 1.4; }
@@ -40,14 +44,19 @@
     <span id="ammo">Munición 12</span>
   </div>
   <div id="msg"></div>
-  <div id="bar">
-    <button id="btnMode">Modo: Jugar</button>
+  <div id="modeTag" class="tag">MODO JUGAR</div>
+  <div id="mapBar" class="hidden">
     <button id="btnWall">Pared</button>
     <button id="btnDoor">Puerta</button>
     <button id="btnWin">Ventana</button>
     <button id="btnFurn">Mueble</button>
+    <button id="btnErase">Borrar bloque</button>
     <button id="btnUndo">Deshacer</button>
     <button id="btnClear">Borrar mapa</button>
+  </div>
+  <div id="bar">
+    <button id="btnMode">Cambiar a Mapa</button>
+    <button id="btnReset">Reiniciar partida</button>
   </div>
 </div>
 

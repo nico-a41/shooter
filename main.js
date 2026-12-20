@@ -138,7 +138,11 @@ function isUiTarget(e) {
 
 window.addEventListener('pointerdown', (e) => {
   if (!started || isUiTarget(e)) return;
-  if (mode === 'map') { placeBlock(); return; }
+  if (mode === 'map') {
+    if (eraseOn) eraseAt(e.clientX, e.clientY);
+    else placeBlock();
+    return;
+  }
   if (e.clientX < window.innerWidth * 0.5) {
     joy = { id: e.pointerId, x0: e.clientX, y0: e.clientY, dx: 0, dy: 0 };
   } else {
@@ -177,13 +181,46 @@ $('btnClear').addEventListener('click', () => {
   mapGroup.clear();
   saveMap();
 });
-ui.btnMode.addEventListener('click', () => {
-  mode = mode === 'play' ? 'map' : 'play';
-  ui.btnMode.textContent = 'Modo: ' + (mode === 'play' ? 'Jugar' : 'Mapa');
-  $('btnWall').parentElement.style.opacity = mode === 'map' ? '1' : '0.5';
-  if (mode === 'play') resetZombiesIfNeeded();
-  flash(mode === 'map' ? 'Toca la pantalla para colocar' : 'Jugar');
+function setMode(m) {
+  mode = m;
+  const isMap = mode === 'map';
+  $('modeTag').textContent = isMap ? 'MODO MAPA: toca para colocar' : 'MODO JUGAR';
+  $('modeTag').classList.toggle('map', isMap);
+  $('mapBar').classList.toggle('hidden', !isMap);
+  ui.btnMode.textContent = isMap ? 'Cambiar a Jugar' : 'Cambiar a Mapa';
+  if (!isMap) { eraseOn = false; $('btnErase').classList.remove('on'); }
+  flash(isMap ? 'Modo mapa' : 'Modo jugar', 1);
+}
+ui.btnMode.addEventListener('click', () => setMode(mode === 'play' ? 'map' : 'play'));
+
+let eraseOn = false;
+$('btnErase').addEventListener('click', () => {
+  eraseOn = !eraseOn;
+  $('btnErase').classList.toggle('on', eraseOn);
+  flash(eraseOn ? 'Toca un bloque para borrarlo' : 'Modo colocar', 1.2);
 });
+
+$('btnReset').addEventListener('click', () => {
+  if (!started) return;
+  if (!confirm('¿Reiniciar la partida? El mapa no se borra.')) return;
+  restartGame();
+  setMode('play');
+  flash('Partida reiniciada', 1.5);
+});
+
+const ndc = new THREE.Vector2();
+function eraseAt(x, y) {
+  ndc.set((x / window.innerWidth) * 2 - 1, -(y / window.innerHeight) * 2 + 1);
+  raycaster.setFromCamera(ndc, camera);
+  const hit = raycaster.intersectObjects(mapGroup.children, false)[0];
+  if (!hit) { flash('No hay bloque ahí', 0.8); return; }
+  const m = hit.object;
+  const idx = blocks.findIndex((b) => b.type === m.userData.type && Math.abs(b.x - m.position.x) < 0.01 && Math.abs(b.z - m.position.z) < 0.01);
+  if (idx >= 0) blocks.splice(idx, 1);
+  mapGroup.remove(m);
+  saveMap();
+  flash('Bloque borrado', 0.8);
+}
 
 function placeBlock() {
   const fwd = forwardFlat();
@@ -342,10 +379,6 @@ function fire() {
 }
 
 // ---------- Juego ----------
-function resetZombiesIfNeeded() {
-  if (gameOver) restartGame();
-}
-
 function restartGame() {
   zombies.forEach((z) => scene.remove(z));
   zombies.length = 0;
@@ -445,7 +478,7 @@ function loop(now) {
     updatePickups();
     if (player.hp <= 0) {
       gameOver = true;
-      flash('Has caído. Toca "Modo" para reiniciar', 99);
+      flash('Has caído. Pulsa "Reiniciar partida"', 99);
     }
   }
 
@@ -460,17 +493,36 @@ function loop(now) {
 }
 
 // ---------- Inicio ----------
+let camStream = null;
+async function startCamera() {
+  if (!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia)) {
+    return 'Este navegador no permite usar la cámara.';
+  }
+  try {
+    if (camStream) camStream.getTracks().forEach((t) => t.stop());
+    camStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
+    video.srcObject = camStream;
+    await video.play().catch(() => {});
+    return '';
+  } catch (err) {
+    return 'No se pudo abrir la cámara (' + err.name + ').';
+  }
+}
+
+// Si iOS corta la cámara (app en segundo plano, bloqueo de pantalla), la reabrimos
+function ensureCamera() {
+  if (!started) return;
+  const track = camStream && camStream.getVideoTracks()[0];
+  if (!track || track.readyState === 'ended') startCamera();
+  else if (video.paused) video.play().catch(() => {});
+}
+setInterval(ensureCamera, 3000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) ensureCamera(); });
+
 async function init() {
   ui.startErr.textContent = '';
-  try {
-    if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
-      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
-      video.srcObject = stream;
-      await video.play().catch(() => {});
-    }
-  } catch (err) {
-    ui.startErr.textContent = 'No se pudo abrir la cámara (' + err.name + '). El juego sigue en fondo negro.';
-  }
+  const camErr = await startCamera();
+  if (camErr) ui.startErr.textContent = camErr + ' El juego sigue en fondo negro.';
   try {
     if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
       const r = await DeviceOrientationEvent.requestPermission();
