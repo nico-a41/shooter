@@ -10,19 +10,28 @@
   #cam { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: cover; }
   #gl { position: fixed; inset: 0; width: 100%; height: 100%; }
   #ui { position: fixed; inset: 0; pointer-events: none; }
-  #ui button { pointer-events: auto; }
+  #ui button, #ui input, #ui label { pointer-events: auto; }
   .hud { position: absolute; top: 10px; left: 10px; right: 10px; display: flex; justify-content: space-between; color: #fff; font-weight: 700; text-shadow: 0 1px 3px #000; font-size: 15px; }
   #msg { position: absolute; top: 45%; left: 0; right: 0; text-align: center; color: #fff; font-size: 22px; font-weight: 800; text-shadow: 0 2px 6px #000; }
-  #cross { position: absolute; top: 50%; left: 50%; width: 14px; height: 14px; margin: -7px 0 0 -7px; border: 2px solid #fff; border-radius: 50%; box-shadow: 0 0 4px #000; }
-  #bar, #mapBar, #ghostBar { position: absolute; left: 8px; right: 8px; display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; }
+  #cross { position: absolute; top: 50%; left: 50%; width: 18px; height: 18px; margin: -9px 0 0 -9px; border: 2px solid #fff; border-radius: 50%; box-shadow: 0 0 4px #000; }
+  #cross::after { content: ''; position: absolute; left: 50%; top: 50%; width: 4px; height: 4px; margin: -2px 0 0 -2px; background: #fff; border-radius: 50%; }
+  #cross.target { border-color: #ff3333; }
+  #cross.target::after { background: #ff3333; }
+  .tag { position: absolute; top: 72px; left: 50%; transform: translateX(-50%); background: #7fd3ff; color: #000; font-weight: 800; padding: 4px 12px; border-radius: 8px; font-size: 14px; white-space: nowrap; }
+  .tag.map { background: #ffd34d; }
+  #bar, #mapBar, #ghostBar { position: absolute; left: 8px; right: 8px; display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; align-items: center; }
   #bar { bottom: 14px; }
   #mapBar { bottom: 64px; }
   #ghostBar { top: 110px; }
   #bar button, #mapBar button, #ghostBar button, #start button { background: rgba(0,0,0,.6); color: #fff; border: 1px solid #fff8; border-radius: 10px; padding: 10px 12px; font-size: 15px; font-weight: 700; }
   #bar button.on, #mapBar button.on { background: #e0a100; color: #000; }
-  .tag { position: absolute; top: 72px; left: 50%; transform: translateX(-50%); background: #7fd3ff; color: #000; font-weight: 800; padding: 4px 12px; border-radius: 8px; font-size: 14px; white-space: nowrap; }
-  .tag.map { background: #ffd34d; }
-  #start { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; background: rgba(0,0,0,.75); color: #fff; text-align: center; padding: 20px; pointer-events: auto; }
+  #ghostBar label { color: #fff; font-weight: 700; background: rgba(0,0,0,.6); padding: 8px 10px; border-radius: 10px; font-size: 14px; }
+  #ghostBar input { width: 130px; vertical-align: middle; }
+  #fireBtn { position: absolute; right: 14px; bottom: 120px; width: 104px; height: 104px; border-radius: 50%; background: rgba(200,30,30,.85); color: #fff; font-weight: 900; font-size: 15px; border: 3px solid #fff; box-shadow: 0 2px 8px #000; }
+  #fireBtn:active { background: #ff3b3b; transform: scale(.96); }
+  #joyRing { position: absolute; width: 120px; height: 120px; margin: -60px 0 0 -60px; border: 3px solid rgba(255,255,255,.7); border-radius: 50%; background: rgba(255,255,255,.12); }
+  #joyKnob { position: absolute; left: 50%; top: 50%; width: 46px; height: 46px; margin: -23px 0 0 -23px; border-radius: 50%; background: rgba(255,255,255,.75); }
+  #start { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; background: rgba(0,0,0,.75); color: #fff; text-align: center; padding: 20px; }
   #start h1 { margin: 0; font-size: 28px; }
   #start p { margin: 0; max-width: 340px; line-height: 1.4; }
   #start button { font-size: 20px; padding: 14px 26px; }
@@ -46,15 +55,9 @@
   </div>
   <div id="msg"></div>
   <div id="modeTag" class="tag">MODO JUGAR</div>
-  <div id="mapBar" class="hidden">
-    <button id="btnWall">Pared</button>
-    <button id="btnDoor">Puerta</button>
-    <button id="btnWin">Ventana</button>
-    <button id="btnFurn">Mueble</button>
-    <button id="btnErase">Borrar bloque</button>
-    <button id="btnUndo">Deshacer</button>
-  </div>
+
   <div id="ghostBar" class="hidden">
+    <label>Distancia <input type="range" id="gDist" min="0.5" max="8" step="0.1" value="2"> <span id="gInfo">2.0 m</span></label>
     <button id="gLeft">◀ Izq</button>
     <button id="gRight">Der ▶</button>
     <button id="gFwd">▲ Acercar</button>
@@ -65,16 +68,30 @@
     <button id="gOk">✔ Confirmar</button>
     <button id="gCancel">✖ Cancelar</button>
   </div>
+
+  <div id="mapBar" class="hidden">
+    <button id="btnWall">Pared</button>
+    <button id="btnDoor">Puerta</button>
+    <button id="btnWin">Ventana</button>
+    <button id="btnFurn">Mueble</button>
+    <button id="btnErase">Borrar bloque</button>
+    <button id="btnUndo">Deshacer</button>
+  </div>
+
   <div id="bar">
     <button id="btnMode">Cambiar a Mapa</button>
     <button id="btnReset">Reiniciar partida</button>
     <button id="btnClear">Borrar mapa</button>
   </div>
+
+  <button id="fireBtn">DISPARAR</button>
+  <div id="joyRing" class="hidden"><div id="joyKnob"></div></div>
 </div>
 
 <div id="start">
   <h1>Casa de Zombis AR</h1>
-  <p>Primero mapea tu casa con cubos (modo Mapa). Luego juega: mueve el pulgar a la izquierda para caminar y toca la derecha para disparar.</p>
+  <p><b>Mapa:</b> elige Pared, Puerta, Ventana o Mueble, toca la pantalla, apunta a la puerta real y arrastra la figura para ubicarla. Confirma cuando encaje.</p>
+  <p><b>Jugar:</b> arrastra en la mitad izquierda para caminar. Dispara con el botón rojo DISPARAR. Los zombis aparecen por puertas y ventanas.</p>
   <button id="btnStart">Empezar</button>
   <p id="startErr" style="color:#ffb3b3"></p>
 </div>
@@ -82,6 +99,6 @@
 <script type="importmap">
 { "imports": { "three": "https://unpkg.com/three@0.160.0/build/three.module.js" } }
 </script>
-<script type="module" src="main.js?v=4"></script>
+<script type="module" src="main.js?v=5"></script>
 </body>
 </html>

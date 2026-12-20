@@ -5,16 +5,19 @@ const $ = (id) => document.getElementById(id);
 const video = $('cam');
 const canvas = $('gl');
 const ui = {
-  hp: $('hp'), wave: $('wave'), kills: $('kills'), weapon: $('weapon'), ammo: $('ammo'), msg: $('msg'),
-  btnMode: $('btnMode'), start: $('start'), startErr: $('startErr'),
+  hp: $('hp'), wave: $('wave'), kills: $('kills'), weapon: $('weapon'), ammo: $('ammo'),
+  msg: $('msg'), tag: $('modeTag'), btnMode: $('btnMode'), start: $('start'), startErr: $('startErr'),
+  cross: $('cross'), joyRing: $('joyRing'), joyKnob: $('joyKnob'), fireBtn: $('fireBtn'),
+  mapBar: $('mapBar'), ghostBar: $('ghostBar'), gDist: $('gDist'), gInfo: $('gInfo'),
 };
 
 // ---------- Three.js ----------
+const FOV = 70;
 const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.setSize(window.innerWidth, window.innerHeight);
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.05, 100);
+const camera = new THREE.PerspectiveCamera(FOV, window.innerWidth / window.innerHeight, 0.05, 100);
 scene.add(new THREE.HemisphereLight(0xffffff, 0x445544, 1.7));
 const sun = new THREE.DirectionalLight(0xffffff, 0.6);
 sun.position.set(2, 4, 2);
@@ -28,17 +31,16 @@ window.addEventListener('resize', () => {
 
 // ---------- Estado ----------
 const player = { pos: new THREE.Vector3(0, 0, 0), hp: 100 };
-let mode = 'play';        // 'map' | 'play'
+let mode = 'play';          // 'map' | 'play'
 let blockType = 'wall';
-let ghost = null; // bloque en previsualización { type, x, y, z, ry, fx, fz, mesh }
+let ghost = null;           // figura en previsualización
+let eraseOn = false;
+let dragG = null;           // arrastre de la figura
+let joy = null;             // joystick de caminar
 let started = false;
 let gameOver = false;
-let wave = 0;
-let toSpawn = 0;
-let spawnTimer = 0;
-let kills = 0;
-let yaw = 0;              // rotación de respaldo (teclado / escritorio)
-let pitch = 0;
+let wave = 0, toSpawn = 0, spawnTimer = 0, kills = 0;
+let yaw = 0, pitch = 0;     // respaldo con teclado (sin giroscopio)
 let firing = false;
 let lastShot = 0;
 let weapon = 'pistola';
@@ -50,7 +52,14 @@ const WEAPONS = {
   rifle: { name: 'Rifle', dmg: 16, rate: 0.12, pellets: 1, spread: 0.02, maxAmmo: 30, color: 0xdddd55 },
 };
 
-// ---------- Materiales y geometrías de bloques del mapa ----------
+const PLACE_DISTANCE = 2;   // metros: distancia a la que aparece la figura
+const STEP = 0.1;           // metros por toque en las flechas
+const ROT_STEP = THREE.MathUtils.degToRad(15);
+const CENTER = new THREE.Vector2(0, 0);
+const raycaster = new THREE.Raycaster();
+const shootDir = new THREE.Vector3();
+
+// ---------- Bloques del mapa ----------
 const mat = (color) => new THREE.MeshLambertMaterial({ color });
 const BLOCKS = {
   wall: { label: 'Pared', geo: new THREE.BoxGeometry(2, 2.6, 0.2), y: 1.3, mat: mat(0xbdb5a5) },
@@ -63,7 +72,6 @@ const mapGroup = new THREE.Group();
 scene.add(mapGroup);
 let blocks = []; // datos persistentes
 
-// suelo de referencia (sombra) para que se vea el plano
 const floor = new THREE.Mesh(new THREE.CircleGeometry(30, 32), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.25 }));
 floor.rotation.x = -Math.PI / 2;
 scene.add(floor);
@@ -99,7 +107,7 @@ const orient = { ok: false, alpha: 0, beta: 0, gamma: 0 };
 
 window.addEventListener('deviceorientation', (e) => {
   if (e.beta == null) return;
-  orient.ok = true;
+  if (!orient.ok) { orient.ok = true; updateTag(); }
   orient.alpha = e.alpha || 0;
   orient.beta = e.beta || 0;
   orient.gamma = e.gamma || 0;
@@ -127,38 +135,70 @@ function forwardFlat() {
   return f.lengthSq() > 0 ? f.normalize() : new THREE.Vector3(0, 0, -1);
 }
 
+// Derecha en el plano del suelo: mirando -Z, la derecha es +X
+function rightFlat() {
+  const f = forwardFlat();
+  return new THREE.Vector3(-f.z, 0, f.x);
+}
+
 // ---------- Entrada ----------
 const keys = {};
 window.addEventListener('keydown', (e) => { keys[e.code] = true; if (e.code === 'Space') firing = true; });
 window.addEventListener('keyup', (e) => { keys[e.code] = false; if (e.code === 'Space') firing = false; });
 
-let joy = null; // { id, x0, y0, dx, dy }
 function isUiTarget(e) {
-  return !!e.target.closest && !!e.target.closest('button');
+  return !!(e.target.closest && e.target.closest('button, input, label'));
 }
 
 window.addEventListener('pointerdown', (e) => {
   if (!started || isUiTarget(e)) return;
   if (mode === 'map') {
-    if (eraseOn) eraseAt(e.clientX, e.clientY);
-    else if (!ghost) startGhost(blockType);
+    if (eraseOn) { eraseAt(e.clientX, e.clientY); return; }
+    if (!ghost) startGhost(blockType);
+    else dragG = { id: e.pointerId, x: e.clientX, y: e.clientY };
     return;
   }
   if (e.clientX < window.innerWidth * 0.5) {
     joy = { id: e.pointerId, x0: e.clientX, y0: e.clientY, dx: 0, dy: 0 };
+    ui.joyRing.style.left = e.clientX + 'px';
+    ui.joyRing.style.top = e.clientY + 'px';
+    ui.joyRing.classList.remove('hidden');
   } else {
     firing = true;
     fire();
   }
 });
+
 window.addEventListener('pointermove', (e) => {
   if (joy && e.pointerId === joy.id) {
     joy.dx = THREE.MathUtils.clamp((e.clientX - joy.x0) / 60, -1, 1);
     joy.dy = THREE.MathUtils.clamp((e.clientY - joy.y0) / 60, -1, 1);
+    ui.joyKnob.style.transform = `translate(${joy.dx * 40}px, ${joy.dy * 40}px)`;
+  }
+  if (dragG && e.pointerId === dragG.id && ghost) {
+    // metros por píxel a la distancia de la figura
+    const k = 2 * ghost.d * Math.tan(THREE.MathUtils.degToRad(FOV / 2)) / window.innerHeight;
+    ghost.lat += (e.clientX - dragG.x) * k;
+    ghost.y -= (e.clientY - dragG.y) * k;
+    dragG.x = e.clientX;
+    dragG.y = e.clientY;
+    updateGhostMesh();
   }
 });
-window.addEventListener('pointerup', () => { joy = null; firing = false; });
-window.addEventListener('pointercancel', () => { joy = null; firing = false; });
+
+function endPointer(e) {
+  if (joy && e.pointerId === joy.id) {
+    joy = null;
+    ui.joyRing.classList.add('hidden');
+    ui.joyKnob.style.transform = '';
+  }
+  if (dragG && e.pointerId === dragG.id) dragG = null;
+  firing = false;
+}
+window.addEventListener('pointerup', endPointer);
+window.addEventListener('pointercancel', endPointer);
+
+ui.fireBtn.addEventListener('pointerdown', () => { firing = true; fire(); });
 
 // ---------- Botones de mapa ----------
 const modeButtons = { wall: $('btnWall'), door: $('btnDoor'), window: $('btnWin'), furn: $('btnFurn') };
@@ -177,25 +217,14 @@ $('btnUndo').addEventListener('click', () => {
   if (m) mapGroup.remove(m);
   saveMap();
 });
+
 $('btnClear').addEventListener('click', () => {
   if (!confirm('¿Borrar todo el mapa?')) return;
   blocks = [];
   mapGroup.clear();
   saveMap();
 });
-function setMode(m) {
-  mode = m;
-  const isMap = mode === 'map';
-  $('modeTag').textContent = isMap ? 'MODO MAPA: toca para colocar' : 'MODO JUGAR';
-  $('modeTag').classList.toggle('map', isMap);
-  $('mapBar').classList.toggle('hidden', !isMap);
-  ui.btnMode.textContent = isMap ? 'Cambiar a Jugar' : 'Cambiar a Mapa';
-  if (!isMap) { cancelGhost(); eraseOn = false; $('btnErase').classList.remove('on'); }
-  flash(isMap ? 'Modo mapa' : 'Modo jugar', 1);
-}
-ui.btnMode.addEventListener('click', () => setMode(mode === 'play' ? 'map' : 'play'));
 
-let eraseOn = false;
 $('btnErase').addEventListener('click', () => {
   eraseOn = !eraseOn;
   $('btnErase').classList.toggle('on', eraseOn);
@@ -210,47 +239,67 @@ $('btnReset').addEventListener('click', () => {
   flash('Partida reiniciada', 1.5);
 });
 
-const ndc = new THREE.Vector2();
-function eraseAt(x, y) {
-  ndc.set((x / window.innerWidth) * 2 - 1, -(y / window.innerHeight) * 2 + 1);
-  raycaster.setFromCamera(ndc, camera);
-  const hit = raycaster.intersectObjects(mapGroup.children, false)[0];
-  if (!hit) { flash('No hay bloque ahí', 0.8); return; }
-  const m = hit.object;
-  const idx = blocks.findIndex((b) => b.type === m.userData.type && Math.abs(b.x - m.position.x) < 0.01 && Math.abs(b.z - m.position.z) < 0.01);
-  if (idx >= 0) blocks.splice(idx, 1);
-  mapGroup.remove(m);
-  saveMap();
-  flash('Bloque borrado', 0.8);
+ui.btnMode.addEventListener('click', () => setMode(mode === 'play' ? 'map' : 'play'));
+
+function setMode(m) {
+  mode = m;
+  const isMap = m === 'map';
+  if (!isMap) { cancelGhost(); eraseOn = false; $('btnErase').classList.remove('on'); }
+  ui.mapBar.classList.toggle('hidden', !isMap);
+  ui.fireBtn.classList.toggle('hidden', isMap);
+  ui.joyRing.classList.add('hidden');
+  ui.btnMode.textContent = isMap ? 'Cambiar a Jugar' : 'Cambiar a Mapa';
+  updateTag();
+  flash(isMap ? 'Modo mapa' : 'Modo jugar', 1);
 }
 
-// ---------- Fantasma: previsualiza el bloque antes de confirmar ----------
-const PLACE_DISTANCE = 2;                   // metros delante de la cámara
-const STEP = 0.1;                           // metros por toque en las flechas
-const ROT_STEP = THREE.MathUtils.degToRad(15);
+function updateTag() {
+  const isMap = mode === 'map';
+  const base = isMap ? 'MODO MAPA: arrastra la figura' : 'MODO JUGAR';
+  const gyro = orient.ok ? '' : ' · SIN GIROSCOPIO';
+  ui.tag.textContent = base + gyro;
+  ui.tag.classList.toggle('map', isMap);
+}
 
+// ---------- Fantasma: previsualiza la figura antes de confirmar ----------
+// La posición se define respecto a la dirección en que apuntabas al crear la figura.
 function ghostMesh(type) {
   const def = BLOCKS[type];
-  return new THREE.Mesh(def.geo, new THREE.MeshBasicMaterial({
-    color: def.mat.color.getHex(), transparent: true, opacity: 0.5, depthWrite: false,
+  const m = new THREE.Mesh(def.geo, new THREE.MeshBasicMaterial({
+    color: def.mat.color.getHex(), transparent: true, opacity: 0.45, depthWrite: false,
   }));
+  m.add(new THREE.LineSegments(new THREE.EdgesGeometry(def.geo), new THREE.LineBasicMaterial({ color: 0xffffff })));
+  return m;
+}
+
+function ghostPos() {
+  return {
+    x: ghost.ox + ghost.fx * ghost.d + (-ghost.fz) * ghost.lat,
+    z: ghost.oz + ghost.fz * ghost.d + ghost.fx * ghost.lat,
+  };
 }
 
 function updateGhostMesh() {
-  ghost.mesh.position.set(ghost.x, ghost.y, ghost.z);
+  if (!ghost) return;
+  const p = ghostPos();
+  ghost.mesh.position.set(p.x, ghost.y, p.z);
   ghost.mesh.rotation.y = ghost.ry;
+  ui.gDist.value = ghost.d;
+  ui.gInfo.textContent = ghost.d.toFixed(1) + ' m';
 }
 
 function startGhost(type) {
   cancelGhost();
   const fwd = forwardFlat();
-  const p = player.pos.clone().addScaledVector(fwd, PLACE_DISTANCE);
-  ghost = { type, x: p.x, y: BLOCKS[type].y, z: p.z, ry: Math.atan2(fwd.x, fwd.z), fx: fwd.x, fz: fwd.z, mesh: null };
+  ghost = {
+    type, ox: player.pos.x, oz: player.pos.z, fx: fwd.x, fz: fwd.z,
+    d: PLACE_DISTANCE, lat: 0, y: BLOCKS[type].y, ry: Math.atan2(fwd.x, fwd.z), mesh: null,
+  };
   ghost.mesh = ghostMesh(type);
   scene.add(ghost.mesh);
   updateGhostMesh();
-  $('ghostBar').classList.remove('hidden');
-  flash('Ajusta la figura y pulsa Confirmar', 2);
+  ui.ghostBar.classList.remove('hidden');
+  flash('Arrastra la figura o usa los botones, luego confirma', 2.5);
 }
 
 function changeGhostType(type) {
@@ -267,12 +316,14 @@ function cancelGhost() {
   if (!ghost) return;
   scene.remove(ghost.mesh);
   ghost = null;
-  $('ghostBar').classList.add('hidden');
+  dragG = null;
+  ui.ghostBar.classList.add('hidden');
 }
 
 function confirmGhost() {
   if (!ghost) return;
-  const b = { type: ghost.type, x: +ghost.x.toFixed(2), y: +ghost.y.toFixed(2), z: +ghost.z.toFixed(2), ry: +ghost.ry.toFixed(3) };
+  const p = ghostPos();
+  const b = { type: ghost.type, x: +p.x.toFixed(2), y: +ghost.y.toFixed(2), z: +p.z.toFixed(2), ry: +ghost.ry.toFixed(3) };
   blocks.push(b);
   buildBlock(b);
   saveMap();
@@ -280,25 +331,44 @@ function confirmGhost() {
   flash('Bloque colocado', 0.8);
 }
 
-// right/forward en unidades de paso; la referencia es la dirección en que apuntabas al crear el fantasma
-function moveGhost(right, forward, up = 0, rot = 0) {
+function nudge(dLat, dD, dY, dRot = 0) {
   if (!ghost) return;
-  ghost.x += (-ghost.fz * right + ghost.fx * forward) * STEP;
-  ghost.z += (ghost.fx * right + ghost.fz * forward) * STEP;
-  ghost.y += up * STEP;
-  ghost.ry += rot;
+  ghost.lat += dLat;
+  ghost.d = THREE.MathUtils.clamp(ghost.d + dD, 0.5, 8);
+  ghost.y += dY;
+  ghost.ry += dRot;
   updateGhostMesh();
 }
 
-$('gLeft').addEventListener('click', () => moveGhost(-1, 0));
-$('gRight').addEventListener('click', () => moveGhost(1, 0));
-$('gFwd').addEventListener('click', () => moveGhost(0, -1));   // acercar
-$('gBack').addEventListener('click', () => moveGhost(0, 1));   // alejar
-$('gUp').addEventListener('click', () => moveGhost(0, 0, 1));
-$('gDown').addEventListener('click', () => moveGhost(0, 0, -1));
-$('gRot').addEventListener('click', () => moveGhost(0, 0, 0, ROT_STEP));
+$('gLeft').addEventListener('click', () => nudge(-STEP, 0, 0));
+$('gRight').addEventListener('click', () => nudge(STEP, 0, 0));
+$('gFwd').addEventListener('click', () => nudge(0, -STEP, 0));   // acercar
+$('gBack').addEventListener('click', () => nudge(0, STEP, 0));   // alejar
+$('gUp').addEventListener('click', () => nudge(0, 0, STEP));
+$('gDown').addEventListener('click', () => nudge(0, 0, -STEP));
+$('gRot').addEventListener('click', () => nudge(0, 0, 0, ROT_STEP));
 $('gOk').addEventListener('click', confirmGhost);
 $('gCancel').addEventListener('click', cancelGhost);
+ui.gDist.addEventListener('input', () => {
+  if (!ghost) return;
+  ghost.d = parseFloat(ui.gDist.value);
+  updateGhostMesh();
+});
+
+// ---------- Borrar un bloque tocándolo ----------
+function eraseAt(x, y) {
+  const ndc = new THREE.Vector2((x / window.innerWidth) * 2 - 1, -(y / window.innerHeight) * 2 + 1);
+  raycaster.setFromCamera(ndc, camera);
+  raycaster.far = 40;
+  const hit = raycaster.intersectObjects(mapGroup.children, false)[0];
+  if (!hit) { flash('No hay bloque ahí', 0.8); return; }
+  const m = hit.object;
+  const idx = blocks.findIndex((b) => b.type === m.userData.type && Math.abs(b.x - m.position.x) < 0.01 && Math.abs(b.z - m.position.z) < 0.01);
+  if (idx >= 0) blocks.splice(idx, 1);
+  mapGroup.remove(m);
+  saveMap();
+  flash('Bloque borrado', 0.8);
+}
 
 // ---------- Mensajes ----------
 let msgTimer = 0;
@@ -309,18 +379,49 @@ function flash(text, seconds = 1.6) {
 
 // ---------- Zombis ----------
 const zombies = [];
-const pickups = [];
+const ZOMBIE_HP = 50;
+const SHIRT = 0x5c7a4a;
+
+function box(w, h, d, m) {
+  return new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
+}
 
 function makeZombie(pos) {
   const g = new THREE.Group();
-  const bodyMat = mat(0x4e7a3a);
-  const body = new THREE.Mesh(new THREE.BoxGeometry(0.5, 1.1, 0.3), bodyMat);
-  body.position.y = 0.85;
-  const head = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.4, 0.4), mat(0x9ccc6a));
-  head.position.y = 1.6;
-  g.add(body, head);
+  const shirt = mat(SHIRT);
+  const skin = mat(0x9fbf7a);
+  const pants = mat(0x2f3e54);
+  const eye = new THREE.MeshBasicMaterial({ color: 0xff2a2a });
+  const dark = mat(0x1a1a1a);
+
+  const torso = box(0.5, 0.7, 0.28, shirt); torso.position.y = 1.0;
+  const head = box(0.4, 0.4, 0.4, skin); head.position.y = 1.55;
+  const eyeL = box(0.08, 0.06, 0.02, eye); eyeL.position.set(-0.09, 1.6, 0.21);
+  const eyeR = box(0.08, 0.06, 0.02, eye); eyeR.position.set(0.09, 1.6, 0.21);
+  const mouth = box(0.22, 0.05, 0.02, dark); mouth.position.set(0, 1.45, 0.21);
+  const armL = box(0.14, 0.14, 0.6, skin); armL.position.set(-0.34, 1.12, 0.3);
+  const armR = box(0.14, 0.14, 0.6, skin); armR.position.set(0.34, 1.12, 0.3);
+  const legL = box(0.18, 0.7, 0.2, pants); legL.position.set(-0.12, 0.35, 0);
+  const legR = box(0.18, 0.7, 0.2, pants); legR.position.set(0.12, 0.35, 0);
+  g.add(torso, head, eyeL, eyeR, mouth, armL, armR, legL, legR);
+
+  // barra de vida que mira a la cámara
+  const bar = new THREE.Group();
+  bar.position.y = 2.05;
+  const bg = new THREE.Mesh(new THREE.PlaneGeometry(0.6, 0.08), new THREE.MeshBasicMaterial({ color: 0x330000, side: THREE.DoubleSide }));
+  const fg = new THREE.Mesh(new THREE.PlaneGeometry(0.6, 0.08), new THREE.MeshBasicMaterial({ color: 0x33ff55, side: THREE.DoubleSide }));
+  fg.position.z = 0.002;
+  bg.raycast = () => {};
+  fg.raycast = () => {};
+  bar.add(bg, fg);
+  g.add(bar);
+
   g.position.set(pos.x, 0, pos.z);
-  g.userData = { hp: 50, speed: 1.0 + Math.random() * 0.7, body: bodyMat, hit: 0, zombie: true };
+  g.userData = {
+    zombie: true, hp: ZOMBIE_HP, maxHp: ZOMBIE_HP,
+    speed: 0.4 + Math.random() * 0.2,   // lento: 0,4 a 0,6 m/s
+    hit: 0, shirt, bar, fg, legs: [legL, legR], phase: Math.random() * 6.28,
+  };
   zombies.push(g);
   scene.add(g);
   return g;
@@ -341,7 +442,8 @@ function spawnZombie() {
   let p;
   if (sp.length) {
     const far = sp.filter((b) => Math.hypot(b.x - player.pos.x, b.z - player.pos.z) > 4);
-    const pick = (far.length ? far : sp)[Math.floor(Math.random() * (far.length ? far.length : sp.length))];
+    const list = far.length ? far : sp;
+    const pick = list[Math.floor(Math.random() * list.length)];
     p = new THREE.Vector3(pick.x, 0, pick.z);
   } else {
     const a = Math.random() * Math.PI * 2;
@@ -350,14 +452,61 @@ function spawnZombie() {
   makeZombie(p);
 }
 
+function updateZombies(dt, t) {
+  const camQ = camera.quaternion;
+  for (const z of zombies) {
+    const u = z.userData;
+    const dx = player.pos.x - z.position.x;
+    const dz = player.pos.z - z.position.z;
+    const d = Math.hypot(dx, dz);
+    z.rotation.y = Math.atan2(dx, dz);
+    const walking = d > 0.9;
+    if (walking) {
+      const step = Math.min(u.speed * dt, d - 0.9);
+      z.position.x += (dx / d) * step;
+      z.position.z += (dz / d) * step;
+    } else {
+      player.hp -= 6 * dt; // ataque lento
+    }
+    const swing = walking ? Math.sin(t * 4 + u.phase) * 0.5 : 0;
+    u.legs[0].rotation.x = swing;
+    u.legs[1].rotation.x = -swing;
+
+    if (u.hit > 0) { u.hit -= dt; u.shirt.color.setHex(0xff5555); }
+    else u.shirt.color.setHex(SHIRT);
+
+    const ratio = Math.max(0, u.hp / u.maxHp);
+    u.fg.scale.x = Math.max(0.001, ratio);
+    u.fg.position.x = -0.3 * (1 - ratio);
+    // barra de vida orientada a la cámara (compensando la rotación del zombi)
+    u.bar.quaternion.copy(z.quaternion.clone().invert()).multiply(camQ);
+  }
+}
+
+function updateWaves(dt) {
+  if (toSpawn > 0) {
+    spawnTimer -= dt;
+    if (spawnTimer <= 0) {
+      spawnZombie();
+      toSpawn--;
+      spawnTimer = Math.max(1.5, 3.5 - wave * 0.2);
+    }
+  } else if (zombies.length === 0) {
+    startWave();
+    spawnPickups(2);
+  }
+}
+
 function startWave() {
   wave++;
   toSpawn = 3 + wave * 2;
-  spawnTimer = 0;
+  spawnTimer = 1.5;
   flash('Oleada ' + wave);
 }
 
 // ---------- Armas y recogibles ----------
+const pickups = [];
+
 function spawnPickups(n) {
   const furn = blocks.filter((b) => b.type === 'furn');
   const kinds = ['escopeta', 'rifle', 'ammo'];
@@ -375,7 +524,7 @@ function spawnPickups(n) {
     }
     const kind = kinds[Math.floor(Math.random() * kinds.length)];
     const color = kind === 'ammo' ? 0xffffff : WEAPONS[kind].color;
-    const m = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.25, 0.35), mat(color));
+    const m = box(0.35, 0.25, 0.35, mat(color));
     m.position.set(x, 0.2, z);
     m.userData = { kind };
     scene.add(m);
@@ -404,10 +553,6 @@ function updatePickups() {
 }
 
 // ---------- Disparo ----------
-const raycaster = new THREE.Raycaster();
-const shootDir = new THREE.Vector3();
-let lastPickupRefill = 0;
-
 function rootZombie(obj) {
   let o = obj;
   while (o && !o.userData.zombie) o = o.parent;
@@ -433,11 +578,10 @@ function fire() {
     shootDir.normalize();
     raycaster.set(camera.position, shootDir);
     raycaster.far = 40;
-    const hits = raycaster.intersectObjects([...zombies, ...mapGroup.children], true);
-    if (!hits.length) continue;
-    const first = hits[0];
-    const z = rootZombie(first.object);
-    if (!z) continue; // golpeó una pared o mueble
+    const hit = raycaster.intersectObjects([...zombies, ...mapGroup.children], true)[0];
+    if (!hit) continue;
+    const z = rootZombie(hit.object);
+    if (!z) continue; // pared o mueble: no hace daño
     z.userData.hp -= w.dmg;
     z.userData.hit = 0.1;
     if (z.userData.hp <= 0) {
@@ -447,7 +591,14 @@ function fire() {
   }
 }
 
-// ---------- Juego ----------
+function aimedAtZombie() {
+  raycaster.setFromCamera(CENTER, camera);
+  raycaster.far = 40;
+  const hit = raycaster.intersectObjects([...zombies, ...mapGroup.children], true)[0];
+  return !!hit && !!rootZombie(hit.object);
+}
+
+// ---------- Partida ----------
 function restartGame() {
   zombies.forEach((z) => scene.remove(z));
   zombies.length = 0;
@@ -464,43 +615,6 @@ function restartGame() {
   startWave();
 }
 
-function updateZombies(dt) {
-  for (const z of zombies) {
-    const dx = player.pos.x - z.position.x;
-    const dz = player.pos.z - z.position.z;
-    const d = Math.hypot(dx, dz);
-    z.rotation.y = Math.atan2(dx, dz);
-    if (d > 0.9) {
-      z.position.x += (dx / d) * z.userData.speed * dt;
-      z.position.z += (dz / d) * z.userData.speed * dt;
-    } else {
-      player.hp -= 12 * dt;
-    }
-    if (z.userData.hit > 0) {
-      z.userData.hit -= dt;
-      z.userData.body.color.setHex(0xff5555);
-    } else {
-      z.userData.body.color.setHex(0x4e7a3a);
-    }
-    // Pequeña animación de balanceo
-    z.children[0].rotation.z = Math.sin(performance.now() / 200 + z.id) * 0.1;
-  }
-}
-
-function updateWaves(dt) {
-  if (toSpawn > 0) {
-    spawnTimer -= dt;
-    if (spawnTimer <= 0) {
-      spawnZombie();
-      toSpawn--;
-      spawnTimer = Math.max(0.6, 2.2 - wave * 0.15);
-    }
-  } else if (zombies.length === 0) {
-    startWave();
-    spawnPickups(2);
-  }
-}
-
 function updateHUD() {
   ui.hp.textContent = 'Vida ' + Math.max(0, Math.round(player.hp));
   ui.wave.textContent = 'Oleada ' + wave;
@@ -511,12 +625,13 @@ function updateHUD() {
 
 // ---------- Bucle principal ----------
 let lastT = performance.now();
+let elapsed = 0;
 function loop(now) {
   requestAnimationFrame(loop);
   const dt = Math.min(0.05, (now - lastT) / 1000);
   lastT = now;
+  elapsed += dt;
 
-  // Rotación por teclado (escritorio)
   if (!orient.ok) {
     if (keys.ArrowLeft) yaw += 1.8 * dt;
     if (keys.ArrowRight) yaw -= 1.8 * dt;
@@ -527,7 +642,7 @@ function loop(now) {
 
   if (started && mode === 'play' && !gameOver) {
     const fwd = forwardFlat();
-    const right = new THREE.Vector3(-fwd.z, 0, fwd.x); // perpendicular derecha (mirando -Z, derecha es +X)
+    const right = rightFlat();
     let mx = 0, mz = 0; // mz: adelante (+), mx: derecha (+)
     if (keys.KeyW) mz += 1;
     if (keys.KeyS) mz -= 1;
@@ -536,17 +651,17 @@ function loop(now) {
     if (joy) { mx += joy.dx; mz -= joy.dy; }
     const len = Math.hypot(mx, mz);
     if (len > 0.01) {
-      const speed = 2.2;
-      const s = Math.min(1, len) * speed * dt / len;
+      const s = Math.min(1, len) * 2.2 * dt / len;
       player.pos.addScaledVector(fwd, mz * s);
       player.pos.addScaledVector(right, mx * s);
     }
     if (firing) fire();
-    updateZombies(dt);
+    updateZombies(dt, elapsed);
     updateWaves(dt);
     updatePickups();
     if (player.hp <= 0) {
       gameOver = true;
+      player.hp = 0;
       flash('Has caído. Pulsa "Reiniciar partida"', 99);
     }
   }
@@ -557,11 +672,12 @@ function loop(now) {
     msgTimer -= dt;
     if (msgTimer <= 0) ui.msg.textContent = '';
   }
+  ui.cross.classList.toggle('target', started && mode === 'play' && aimedAtZombie());
   updateHUD();
   renderer.render(scene, camera);
 }
 
-// ---------- Inicio ----------
+// ---------- Cámara ----------
 let camStream = null;
 async function startCamera() {
   if (!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia)) {
@@ -588,6 +704,7 @@ function ensureCamera() {
 setInterval(ensureCamera, 3000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) ensureCamera(); });
 
+// ---------- Inicio ----------
 async function init() {
   ui.startErr.textContent = '';
   const camErr = await startCamera();
@@ -595,17 +712,19 @@ async function init() {
   try {
     if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
       const r = await DeviceOrientationEvent.requestPermission();
-      if (r !== 'granted') ui.startErr.textContent += ' Sin permiso de giroscopio: usa las flechas del teclado.';
+      if (r !== 'granted') ui.startErr.textContent += ' Sin permiso de giroscopio: la figura no se moverá al girar el teléfono.';
     }
-  } catch (err) {
+  } catch {
     ui.startErr.textContent += ' Giroscopio no disponible.';
   }
   loadMap();
   started = true;
   ui.start.classList.add('hidden');
   restartGame();
-  flash('Mapa cargado. Modo Jugar', 2);
+  setMode('play');
+  setTimeout(updateTag, 3000);
+  flash('Mapa cargado', 2);
 }
 
-document.getElementById('btnStart').addEventListener('click', init);
+$('btnStart').addEventListener('click', init);
 requestAnimationFrame(loop);
