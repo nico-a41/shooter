@@ -826,6 +826,13 @@ window.addEventListener('devicemotion', (e) => {
   }
 });
 
+// Botón de prueba: reproduce un disparo y muestra el estado del audio
+$('btnSound').addEventListener('click', () => {
+  ensureAudio();
+  sfx.shot();
+  setTimeout(() => flash('Audio: ' + (actx ? actx.state : 'sin contexto'), 3), 200);
+});
+
 $('btnGrid').addEventListener('click', () => {
   grid.visible = !grid.visible;
   $('btnGrid').classList.toggle('on', grid.visible);
