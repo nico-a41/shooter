@@ -704,6 +704,22 @@ $('btnInf').addEventListener('click', () => {
   $('btnInf').classList.toggle('on', infiniteAmmo);
   $('btnInf').textContent = 'Munición ' + (infiniteAmmo ? '∞' : 'normal');
 });
+// Pedir permisos con un toque directo, para ver el resultado exacto en pantalla
+$('btnGyro').addEventListener('click', async () => {
+  const out = [];
+  for (const [name, api] of [['giro', DeviceOrientationEvent], ['movim', DeviceMotionEvent]]) {
+    try {
+      if (api && typeof api.requestPermission === 'function') out.push(name + ': ' + (await api.requestPermission()));
+      else out.push(name + ': no requiere permiso');
+    } catch (err) {
+      out.push(name + ': ' + err.name);
+    }
+  }
+  flash(out.join(' · '), 5);
+  setTimeout(updateTag, 1500);
+  setTimeout(() => { if (!orient.ok) flash('Sin datos del giro. Revisa Ajustes > Safari > Movimiento y orientación', 5); }, 2500);
+});
+
 $('btnSteps').addEventListener('click', () => {
   stepWalk = !stepWalk;
   $('btnSteps').classList.toggle('on', stepWalk);
