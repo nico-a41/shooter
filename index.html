@@ -29,6 +29,7 @@
   #ghostBar input { width: 130px; vertical-align: middle; }
   #fireBtn { position: absolute; right: 14px; bottom: 120px; width: 104px; height: 104px; border-radius: 50%; background: rgba(200,30,30,.85); color: #fff; font-weight: 900; font-size: 15px; border: 3px solid #fff; box-shadow: 0 2px 8px #000; }
   #fireBtn:active { background: #ff3b3b; transform: scale(.96); }
+  #radar { position: absolute; left: 10px; bottom: 150px; width: 100px; height: 100px; border-radius: 50%; background: rgba(0,0,0,.45); border: 2px solid #fff6; pointer-events: none; }
   #joyRing { position: absolute; width: 120px; height: 120px; margin: -60px 0 0 -60px; border: 3px solid rgba(255,255,255,.7); border-radius: 50%; background: rgba(255,255,255,.12); }
   #joyKnob { position: absolute; left: 50%; top: 50%; width: 46px; height: 46px; margin: -23px 0 0 -23px; border-radius: 50%; background: rgba(255,255,255,.75); }
   #start { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; background: rgba(0,0,0,.75); color: #fff; text-align: center; padding: 20px; }
@@ -87,6 +88,7 @@
     <button id="btnGyro">Activar giro</button>
   </div>
 
+  <canvas id="radar" width="200" height="200"></canvas>
   <button id="fireBtn">DISPARAR</button>
   <div id="joyRing" class="hidden"><div id="joyKnob"></div></div>
 </div>
@@ -102,6 +104,6 @@
 <script type="importmap">
 { "imports": { "three": "https://unpkg.com/three@0.160.0/build/three.module.js" } }
 </script>
-<script type="module" src="main.js?v=9"></script>
+<script type="module" src="main.js?v=10"></script>
 </body>
 </html>

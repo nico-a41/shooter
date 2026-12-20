@@ -250,6 +250,7 @@ function setMode(m) {
   if (!isMap) { cancelGhost(); eraseOn = false; $('btnErase').classList.remove('on'); }
   ui.mapBar.classList.toggle('hidden', !isMap);
   ui.fireBtn.classList.toggle('hidden', isMap);
+  $('radar').classList.toggle('hidden', isMap);
   ui.joyRing.classList.add('hidden');
   ui.btnMode.textContent = isMap ? 'Cambiar a Jugar' : 'Cambiar a Mapa';
   updateTag();
@@ -382,6 +383,115 @@ function flash(text, seconds = 1.6) {
   msgTimer = seconds;
 }
 
+// ---------- Sonidos (generados en el navegador, sin archivos) ----------
+let actx = null, master = null, noiseBuf = null;
+let lastGroan = 0;
+
+function ensureAudio() {
+  if (!actx) {
+    actx = new (window.AudioContext || window.webkitAudioContext)();
+    master = actx.createGain();
+    master.gain.value = 0.5;
+    master.connect(actx.destination);
+    noiseBuf = actx.createBuffer(1, actx.sampleRate * 0.5, actx.sampleRate);
+    const d = noiseBuf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  }
+  if (actx.state === 'suspended') actx.resume();
+}
+
+function tone(type, f0, f1, dur, vol) {
+  if (!actx) return;
+  const o = actx.createOscillator();
+  const g = actx.createGain();
+  const t = actx.currentTime;
+  o.type = type;
+  o.frequency.setValueAtTime(f0, t);
+  o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur);
+  g.gain.setValueAtTime(vol, t);
+  g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  o.connect(g);
+  g.connect(master);
+  o.start(t);
+  o.stop(t + dur);
+}
+
+function noise(dur, vol, cutoff) {
+  if (!actx) return;
+  const s = actx.createBufferSource();
+  s.buffer = noiseBuf;
+  const f = actx.createBiquadFilter();
+  f.type = 'lowpass';
+  f.frequency.value = cutoff;
+  const g = actx.createGain();
+  const t = actx.currentTime;
+  g.gain.setValueAtTime(vol, t);
+  g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  s.connect(f);
+  f.connect(g);
+  g.connect(master);
+  s.start(t);
+  s.stop(t + dur);
+}
+
+const sfx = {
+  shot: () => { noise(0.18, 0.9, 2500); tone('square', 180, 60, 0.12, 0.25); },
+  hit: () => { tone('square', 900, 300, 0.08, 0.2); },
+  kill: () => { tone('sawtooth', 140, 40, 0.35, 0.4); noise(0.3, 0.5, 800); },
+  groan: () => { tone('sawtooth', 110, 70, 0.7, 0.18); },
+};
+
+// ---------- Radar (abajo a la izquierda) ----------
+const radarCtx = $('radar').getContext('2d');
+const RADAR_RANGE = 10; // metros hasta el borde del radar
+
+function drawRadar() {
+  const c = radarCtx;
+  const W = 200, H = 200, cx = W / 2, cy = H / 2, R = W / 2 - 6;
+  c.clearRect(0, 0, W, H);
+  c.strokeStyle = 'rgba(255,255,255,.35)';
+  c.lineWidth = 1;
+  c.beginPath(); c.arc(cx, cy, R / 2, 0, Math.PI * 2); c.stroke();
+  c.beginPath(); c.arc(cx, cy, R, 0, Math.PI * 2); c.stroke();
+
+  // Ejes según la dirección en que miras (arriba = adelante)
+  const f = forwardFlat();
+  const rx = -f.z, rz = f.x;
+  const k = R / RADAR_RANGE;
+  const toScreen = (x, z) => {
+    const dx = x - player.pos.x, dz = z - player.pos.z;
+    const fwd = dx * f.x + dz * f.z;
+    const right = dx * rx + dz * rz;
+    return [cx + right * k, cy - fwd * k];
+  };
+
+  for (const b of blocks) {
+    const [x, y] = toScreen(b.x, b.z);
+    if (Math.hypot(x - cx, y - cy) > R) continue;
+    c.fillStyle = b.type === 'furn' ? '#999' : (BLOCKS[b.type].spawn ? '#ffb020' : '#ddd');
+    c.fillRect(x - 2, y - 2, 4, 4);
+  }
+
+  for (const z of zombies) {
+    const [x, y] = toScreen(z.position.x, z.position.z);
+    const dist = Math.hypot(x - cx, y - cy);
+    const outside = dist > R;
+    const px = outside ? cx + (x - cx) * R / dist : x;
+    const py = outside ? cy + (y - cy) * R / dist : y;
+    c.fillStyle = outside ? 'rgba(255,80,80,.5)' : '#ff3b3b';
+    c.beginPath(); c.arc(px, py, 4, 0, Math.PI * 2); c.fill();
+  }
+
+  // Tu posición y dirección
+  c.fillStyle = '#fff';
+  c.beginPath();
+  c.moveTo(cx, cy - 8);
+  c.lineTo(cx - 6, cy + 6);
+  c.lineTo(cx + 6, cy + 6);
+  c.closePath();
+  c.fill();
+}
+
 // ---------- Zombis ----------
 const zombies = [];
 const ZOMBIE_HP = 50;
@@ -425,7 +535,7 @@ function makeZombie(pos) {
   g.userData = {
     zombie: true, hp: ZOMBIE_HP, maxHp: ZOMBIE_HP,
     speed: 0.4 + Math.random() * 0.2,   // lento: 0,4 a 0,6 m/s
-    hit: 0, shirt, bar, fg, legs: [legL, legR], phase: Math.random() * 6.28,
+    hit: 0, shirt, bar, fg, legs: [legL, legR], phase: Math.random() * 6.28, nextGroan: 0,
   };
   zombies.push(g);
   scene.add(g);
@@ -465,6 +575,12 @@ function updateZombies(dt, t) {
     const d = Math.hypot(dx, dz);
     z.rotation.y = Math.atan2(dx, dz);
     const walking = d > 0.9;
+    // Gruñido cuando se acerca (con pausa para no saturar)
+    if (d < 8 && elapsed > u.nextGroan && elapsed > lastGroan + 0.5) {
+      sfx.groan();
+      lastGroan = elapsed;
+      u.nextGroan = elapsed + 3 + Math.random() * 3;
+    }
     if (walking) {
       const step = Math.min(u.speed * dt, d - 0.9);
       z.position.x += (dx / d) * step;
@@ -574,6 +690,8 @@ function fire() {
   }
   lastShot = now;
   if (!infiniteAmmo) ammo[weapon]--;
+  ensureAudio();
+  sfx.shot();
 
   for (let i = 0; i < w.pellets; i++) {
     shootDir.set(0, 0, -1).applyQuaternion(camera.quaternion);
@@ -591,6 +709,9 @@ function fire() {
     if (z.userData.hp <= 0) {
       removeZombie(z);
       kills++;
+      sfx.kill();
+    } else {
+      sfx.hit();
     }
   }
 }
@@ -679,6 +800,7 @@ function loop(now) {
   if (now - lastTagT > 500) { lastTagT = now; updateTag(); }
   ui.cross.classList.toggle('target', started && mode === 'play' && aimedAtZombie());
   updateHUD();
+  if (started && mode === 'play') drawRadar();
   renderer.render(scene, camera);
 }
 
@@ -758,6 +880,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) ensu
 // así que se pide antes de cualquier "await".
 function init() {
   ui.startErr.textContent = '';
+  ensureAudio(); // el audio solo arranca dentro de un toque
   let permOri = Promise.resolve('granted');
   let permMot = Promise.resolve('granted');
   if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
