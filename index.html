@@ -14,10 +14,11 @@
   .hud { position: absolute; top: 10px; left: 10px; right: 10px; display: flex; justify-content: space-between; color: #fff; font-weight: 700; text-shadow: 0 1px 3px #000; font-size: 15px; }
   #msg { position: absolute; top: 45%; left: 0; right: 0; text-align: center; color: #fff; font-size: 22px; font-weight: 800; text-shadow: 0 2px 6px #000; }
   #cross { position: absolute; top: 50%; left: 50%; width: 14px; height: 14px; margin: -7px 0 0 -7px; border: 2px solid #fff; border-radius: 50%; box-shadow: 0 0 4px #000; }
-  #bar, #mapBar { position: absolute; left: 8px; right: 8px; display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; }
+  #bar, #mapBar, #ghostBar { position: absolute; left: 8px; right: 8px; display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; }
   #bar { bottom: 14px; }
   #mapBar { bottom: 64px; }
-  #bar button, #mapBar button, #start button { background: rgba(0,0,0,.6); color: #fff; border: 1px solid #fff8; border-radius: 10px; padding: 10px 12px; font-size: 15px; font-weight: 700; }
+  #ghostBar { top: 110px; }
+  #bar button, #mapBar button, #ghostBar button, #start button { background: rgba(0,0,0,.6); color: #fff; border: 1px solid #fff8; border-radius: 10px; padding: 10px 12px; font-size: 15px; font-weight: 700; }
   #bar button.on, #mapBar button.on { background: #e0a100; color: #000; }
   .tag { position: absolute; top: 72px; left: 50%; transform: translateX(-50%); background: #7fd3ff; color: #000; font-weight: 800; padding: 4px 12px; border-radius: 8px; font-size: 14px; white-space: nowrap; }
   .tag.map { background: #ffd34d; }
@@ -53,6 +54,17 @@
     <button id="btnErase">Borrar bloque</button>
     <button id="btnUndo">Deshacer</button>
   </div>
+  <div id="ghostBar" class="hidden">
+    <button id="gLeft">◀ Izq</button>
+    <button id="gRight">Der ▶</button>
+    <button id="gFwd">▲ Acercar</button>
+    <button id="gBack">▼ Alejar</button>
+    <button id="gUp">Subir</button>
+    <button id="gDown">Bajar</button>
+    <button id="gRot">Girar</button>
+    <button id="gOk">✔ Confirmar</button>
+    <button id="gCancel">✖ Cancelar</button>
+  </div>
   <div id="bar">
     <button id="btnMode">Cambiar a Mapa</button>
     <button id="btnReset">Reiniciar partida</button>
@@ -70,6 +82,6 @@
 <script type="importmap">
 { "imports": { "three": "https://unpkg.com/three@0.160.0/build/three.module.js" } }
 </script>
-<script type="module" src="main.js?v=3"></script>
+<script type="module" src="main.js?v=4"></script>
 </body>
 </html>

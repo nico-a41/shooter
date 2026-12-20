@@ -30,6 +30,7 @@ window.addEventListener('resize', () => {
 const player = { pos: new THREE.Vector3(0, 0, 0), hp: 100 };
 let mode = 'play';        // 'map' | 'play'
 let blockType = 'wall';
+let ghost = null; // bloque en previsualización { type, x, y, z, ry, fx, fz, mesh }
 let started = false;
 let gameOver = false;
 let wave = 0;
@@ -70,7 +71,7 @@ scene.add(floor);
 function buildBlock(b) {
   const def = BLOCKS[b.type];
   const m = new THREE.Mesh(def.geo, def.mat);
-  m.position.set(b.x, def.y, b.z);
+  m.position.set(b.x, b.y ?? def.y, b.z);
   m.rotation.y = b.ry;
   m.userData.type = b.type;
   mapGroup.add(m);
@@ -140,7 +141,7 @@ window.addEventListener('pointerdown', (e) => {
   if (!started || isUiTarget(e)) return;
   if (mode === 'map') {
     if (eraseOn) eraseAt(e.clientX, e.clientY);
-    else placeBlock();
+    else if (!ghost) startGhost(blockType);
     return;
   }
   if (e.clientX < window.innerWidth * 0.5) {
@@ -164,6 +165,7 @@ const modeButtons = { wall: $('btnWall'), door: $('btnDoor'), window: $('btnWin'
 function setBlockType(t) {
   blockType = t;
   Object.entries(modeButtons).forEach(([k, btn]) => btn.classList.toggle('on', k === t));
+  changeGhostType(t);
 }
 Object.entries(modeButtons).forEach(([k, btn]) => btn.addEventListener('click', () => setBlockType(k)));
 setBlockType('wall');
@@ -188,7 +190,7 @@ function setMode(m) {
   $('modeTag').classList.toggle('map', isMap);
   $('mapBar').classList.toggle('hidden', !isMap);
   ui.btnMode.textContent = isMap ? 'Cambiar a Jugar' : 'Cambiar a Mapa';
-  if (!isMap) { eraseOn = false; $('btnErase').classList.remove('on'); }
+  if (!isMap) { cancelGhost(); eraseOn = false; $('btnErase').classList.remove('on'); }
   flash(isMap ? 'Modo mapa' : 'Modo jugar', 1);
 }
 ui.btnMode.addEventListener('click', () => setMode(mode === 'play' ? 'map' : 'play'));
@@ -222,16 +224,81 @@ function eraseAt(x, y) {
   flash('Bloque borrado', 0.8);
 }
 
-// Distancia a la que aparece un bloque nuevo: 5 m deja una pared de 2,6 m ocupando ~40% de la pantalla
-const PLACE_DISTANCE = 5;
-function placeBlock() {
+// ---------- Fantasma: previsualiza el bloque antes de confirmar ----------
+const PLACE_DISTANCE = 2;                   // metros delante de la cámara
+const STEP = 0.1;                           // metros por toque en las flechas
+const ROT_STEP = THREE.MathUtils.degToRad(15);
+
+function ghostMesh(type) {
+  const def = BLOCKS[type];
+  return new THREE.Mesh(def.geo, new THREE.MeshBasicMaterial({
+    color: def.mat.color.getHex(), transparent: true, opacity: 0.5, depthWrite: false,
+  }));
+}
+
+function updateGhostMesh() {
+  ghost.mesh.position.set(ghost.x, ghost.y, ghost.z);
+  ghost.mesh.rotation.y = ghost.ry;
+}
+
+function startGhost(type) {
+  cancelGhost();
   const fwd = forwardFlat();
   const p = player.pos.clone().addScaledVector(fwd, PLACE_DISTANCE);
-  const b = { type: blockType, x: +p.x.toFixed(2), y: BLOCKS[blockType].y, z: +p.z.toFixed(2), ry: +Math.atan2(fwd.x, fwd.z).toFixed(3) };
+  ghost = { type, x: p.x, y: BLOCKS[type].y, z: p.z, ry: Math.atan2(fwd.x, fwd.z), fx: fwd.x, fz: fwd.z, mesh: null };
+  ghost.mesh = ghostMesh(type);
+  scene.add(ghost.mesh);
+  updateGhostMesh();
+  $('ghostBar').classList.remove('hidden');
+  flash('Ajusta la figura y pulsa Confirmar', 2);
+}
+
+function changeGhostType(type) {
+  if (!ghost) return;
+  scene.remove(ghost.mesh);
+  ghost.type = type;
+  ghost.y = BLOCKS[type].y;
+  ghost.mesh = ghostMesh(type);
+  scene.add(ghost.mesh);
+  updateGhostMesh();
+}
+
+function cancelGhost() {
+  if (!ghost) return;
+  scene.remove(ghost.mesh);
+  ghost = null;
+  $('ghostBar').classList.add('hidden');
+}
+
+function confirmGhost() {
+  if (!ghost) return;
+  const b = { type: ghost.type, x: +ghost.x.toFixed(2), y: +ghost.y.toFixed(2), z: +ghost.z.toFixed(2), ry: +ghost.ry.toFixed(3) };
   blocks.push(b);
   buildBlock(b);
   saveMap();
+  cancelGhost();
+  flash('Bloque colocado', 0.8);
 }
+
+// right/forward en unidades de paso; la referencia es la dirección en que apuntabas al crear el fantasma
+function moveGhost(right, forward, up = 0, rot = 0) {
+  if (!ghost) return;
+  ghost.x += (-ghost.fz * right + ghost.fx * forward) * STEP;
+  ghost.z += (ghost.fx * right + ghost.fz * forward) * STEP;
+  ghost.y += up * STEP;
+  ghost.ry += rot;
+  updateGhostMesh();
+}
+
+$('gLeft').addEventListener('click', () => moveGhost(-1, 0));
+$('gRight').addEventListener('click', () => moveGhost(1, 0));
+$('gFwd').addEventListener('click', () => moveGhost(0, -1));   // acercar
+$('gBack').addEventListener('click', () => moveGhost(0, 1));   // alejar
+$('gUp').addEventListener('click', () => moveGhost(0, 0, 1));
+$('gDown').addEventListener('click', () => moveGhost(0, 0, -1));
+$('gRot').addEventListener('click', () => moveGhost(0, 0, 0, ROT_STEP));
+$('gOk').addEventListener('click', confirmGhost);
+$('gCancel').addEventListener('click', cancelGhost);
 
 // ---------- Mensajes ----------
 let msgTimer = 0;
@@ -460,7 +527,7 @@ function loop(now) {
 
   if (started && mode === 'play' && !gameOver) {
     const fwd = forwardFlat();
-    const right = new THREE.Vector3(fwd.z, 0, -fwd.x); // perpendicular derecha
+    const right = new THREE.Vector3(-fwd.z, 0, fwd.x); // perpendicular derecha (mirando -Z, derecha es +X)
     let mx = 0, mz = 0; // mz: adelante (+), mx: derecha (+)
     if (keys.KeyW) mz += 1;
     if (keys.KeyS) mz -= 1;
